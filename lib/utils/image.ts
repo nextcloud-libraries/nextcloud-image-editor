@@ -124,6 +124,74 @@ export async function decodeImage(source: Blob | string): Promise<SourceImage> {
 }
 
 /**
+ * The type of an image, read from its first bytes where the Blob does
+ * not say. A Blob built without a type, or a File whose extension the
+ * browser did not recognise, still decodes, as browsers look at the
+ * bytes for that. Exporting needs the type too, to save in the format
+ * the image came in and to carry a JPEG's metadata across, so it is
+ * read the same way here. Only the formats the encoder can write are
+ * recognised; anything else stays unknown.
+ *
+ * @param blob the image bytes
+ * @return the MIME type, or an empty string where it cannot be told
+ */
+export async function sniffImageType(blob: Blob): Promise<string> {
+	if (blob.type !== '') {
+		return blob.type
+	}
+	const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer())
+	const ascii = (from: number, to: number) => String.fromCharCode(...head.subarray(from, to))
+	if (head[0] === 0xFF && head[1] === 0xD8 && head[2] === 0xFF) {
+		return 'image/jpeg'
+	}
+	if (ascii(0, 8) === '\x89PNG\r\n\x1A\n') {
+		return 'image/png'
+	}
+	if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') {
+		return 'image/webp'
+	}
+	return ''
+}
+
+/**
+ * The bytes behind an object URL, as a Blob. A `blob:` URL is a file the
+ * page holds, such as one staged for upload and opened from a viewer, and
+ * holding it as a Blob gives the export what a Blob source gives it: the
+ * format to save in, the JPEG metadata to carry and the untouched bytes.
+ * It also keeps the image when the page revokes the URL while editing.
+ * Any other source, or a URL that cannot be read, is returned as it is.
+ *
+ * @param source the image being edited
+ */
+export async function localSource(source: Blob | string): Promise<Blob | string> {
+	if (typeof source !== 'string' || !source.startsWith('blob:')) {
+		return source
+	}
+	try {
+		const response = await fetch(source)
+		return response.ok ? await response.blob() : source
+	} catch {
+		return source
+	}
+}
+
+/**
+ * What to call the image in a message to the user, where the host gave
+ * no label: a File's name, or a URL as it was given. A bare Blob has
+ * no name of its own, nor does an object URL.
+ *
+ * @param source the image being edited
+ * @return the name, or null where the source carries none
+ */
+export function sourceName(source: Blob | string): string | null {
+	if (typeof source === 'string') {
+		// An object URL is a random id, which says nothing to the user
+		return source.startsWith('blob:') ? null : source
+	}
+	return source instanceof File && source.name !== '' ? source.name : null
+}
+
+/**
  * Promisified HTMLCanvasElement.toBlob.
  *
  * @param canvas the canvas to encode
