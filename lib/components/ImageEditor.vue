@@ -43,7 +43,7 @@ import { clampRect, createInitialState, duplicateAnnotation, flipHorizontal, fli
 import { attachPointerTools } from '../editor/tools.ts'
 import { clampPan, panBounds, VIEW_MARGIN } from '../editor/view.ts'
 import { fitContain } from '../utils/geometry.ts'
-import { decodeImage, imageSize } from '../utils/image.ts'
+import { decodeImage, imageSize, localSource, sourceName } from '../utils/image.ts'
 import { t } from '../utils/l10n.ts'
 
 const props = defineProps<{
@@ -92,6 +92,7 @@ const labels = {
 	tooLarge: t('This image is larger than this browser can edit'),
 	tooLargeConfirm: t('Continue with a smaller copy'),
 	tooLargeReject: t('Close the editor'),
+	unnamed: t('This image'),
 }
 
 /**
@@ -109,7 +110,7 @@ function confirmDownscale(full: Size, fit: number): Promise<boolean> {
 		text: t(
 			'{name} is {source} megapixels and this browser can only edit {limit}. Continuing means the saved image is {width} by {height} pixels instead, and the detail beyond that is lost.',
 			{
-				name: props.label ?? props.src.toString(),
+				name: props.label ?? sourceName(props.src) ?? labels.unnamed,
 				source: String(megapixels(full)),
 				limit: String(megapixels({ width: full.width * fit, height: full.height * fit })),
 				width: String(Math.floor(full.width * fit)),
@@ -133,6 +134,9 @@ const errored = ref(false)
 const containerSize = shallowRef<Size>({ width: 0, height: 0 })
 const orientedCanvas = shallowRef<HTMLCanvasElement | null>(null)
 const sourceImage = shallowRef<SourceImage | null>(null)
+// The bytes the image was loaded from, where the page holds them: the Blob
+// given, or the one behind an object URL. Null for a server URL
+const sourceBlob = shallowRef<Blob | null>(null)
 const { backdrop } = useAmbient(sourceImage)
 const { panArmed } = useWheelControls(container, context)
 const announcement = useAnnouncements(context)
@@ -244,7 +248,7 @@ const textStyle = useTextStyle(context)
 const { exporting, exportImage, save: onSave } = useExportImage({
 	oriented: () => orientedCanvas.value,
 	getState: () => context.state.value,
-	source: () => props.src instanceof Blob ? props.src : null,
+	source: () => sourceBlob.value,
 	saveOptions: () => props.exportOptions ?? {},
 	onSaved: (result) => emit('save', result),
 	onError: (error) => emit('error', error),
@@ -490,7 +494,8 @@ async function load(): Promise<void> {
 	loaded.value = false
 	errored.value = false
 	try {
-		const image = await decodeImage(props.src)
+		const source = await localSource(props.src)
+		const image = await decodeImage(source)
 		if (attempt !== loadAttempt) {
 			return
 		}
@@ -505,6 +510,7 @@ async function load(): Promise<void> {
 		}
 
 		sourceImage.value = image
+		sourceBlob.value = source instanceof Blob ? source : null
 		context.reset(props.initialState === undefined ? undefined : seedState(props.initialState, image))
 		// Sensible text size relative to the image resolution
 		const minDimension = Math.min(full.width, full.height)
