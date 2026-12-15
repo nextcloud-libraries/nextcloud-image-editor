@@ -4,6 +4,24 @@
 -->
 # Changelog
 
+## 1.0.0-beta.9 – 2026-12-15
+
+### Added
+
+- A `blob:` URL is read into a Blob before it is decoded, so a file the
+  page holds, such as one staged for upload and opened from the viewer,
+  is edited like a Blob given directly: saved in its own format, with a
+  JPEG's metadata carried across, and handed back untouched when nothing
+  was edited (#85)
+
+### Fixed
+
+- A Blob without a type, or a File with an extension the browser does
+  not know, was saved as a PNG and lost its metadata. JPEG, PNG and WebP
+  are now read from the first bytes (#85)
+- The downscale dialog named a File "[object File]". It now uses the file
+  name, or "This image" for a bare Blob (#85)
+
 ## 1.0.0-beta.8 – 2026-11-02
 
 ### Changed
